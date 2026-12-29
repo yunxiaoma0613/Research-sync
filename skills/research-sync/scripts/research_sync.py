@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Portable RMT research handoffs. Run in the project root, not the skill checkout."""
+"""Research-sync project handoffs. Run in the project root, not the skill checkout."""
 from __future__ import annotations
 
 import argparse
@@ -13,16 +13,16 @@ import sys
 import tempfile
 from pathlib import Path
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 CORE = ("AGENTS.md", "RESEARCH_CONTEXT.md", "RESEARCH_STATUS.md")
 MANIFEST = "RESEARCH_SOURCES.json"
-START, END = "<!-- RMT-SYNC:BEGIN -->", "<!-- RMT-SYNC:END -->"
-TODO = "<!-- RMT-SYNC:TODO -->"
+START, END = "<!-- RESEARCH-SYNC:BEGIN -->", "<!-- RESEARCH-SYNC:END -->"
+TODO = "<!-- RESEARCH-SYNC:TODO -->"
 RULE = f"""{START}
 ## 恢复研究进度
 开始研究时先读 RESEARCH_STATUS.md 与 RESEARCH_CONTEXT.md，再核对 RESEARCH_SOURCES.json 列出的关键原文。
 先确认模型假设、已证范围、首个缺口与下一步。以原始证明和可复现记录为准，保留负结果。
-如已安装 $rmt-sync，按需核验版本。每次取得实质进展后更新本地状态和证据索引。
+如已安装 $research-sync，按需核验版本。每次取得实质进展后更新本地状态和证据索引。
 仅在用户要求同步时向当前指定的研究仓库推送。若本地有改动或历史分叉，先保护双方记录。
 {END}
 """
@@ -99,6 +99,8 @@ def root():
             "请在普通 Git 工作目录中运行，不要覆盖 Git 路径。")
     here = Path.cwd()
     require(here not in {Path.home(), Path(here.anchor)} and
+            not (here / "skills/research-sync/SKILL.md").exists() and
+            not (here / "scripts/research_sync.py").exists() and
             not (here / "skills/rmt-sync/SKILL.md").exists() and
             not (here / "scripts/rmt_sync.py").exists(), "请选择独立的研究项目根目录。")
     top = git("rev-parse", "--show-toplevel", optional=True)
@@ -146,6 +148,11 @@ def write(name, data):
             temporary.unlink()
 
 
+def normalized_markers(text):
+    # Accept v1.0.0 markers in memory only. Existing snapshots hash the original bytes.
+    return text.replace("<!-- RMT-SYNC:", "<!-- RESEARCH-SYNC:")
+
+
 def init():
     writable()
     for name in (*CORE, MANIFEST, "AGENTS.override.md"):
@@ -154,9 +161,10 @@ def init():
     require(not override.exists() or not override.read_bytes().strip(),
             "AGENTS.override.md 有优先规则，请先核对并整合项目指引。")
     old = Path(CORE[0]).read_bytes().decode() if Path(CORE[0]).exists() else ""
-    require(old.count(START) == old.count(END) <= 1 and
-            (not old.count(START) or old.index(START) < old.index(END)), "项目规则标记异常，保留原文。")
-    if START not in old:
+    rules = normalized_markers(old)
+    require(rules.count(START) == rules.count(END) <= 1 and
+            (not rules.count(START) or rules.index(START) < rules.index(END)), "项目规则标记异常，保留原文。")
+    if START not in rules:
         write(CORE[0], (old + ("\n\n" if old else "") + RULE).encode())
     for name, template in TEMPLATES.items():
         if not Path(name).exists():
@@ -171,11 +179,11 @@ def screen(name, data, current=True):
         require(Path(name).suffix.lower() in (".pdf", ".png", ".jpg", ".jpeg", ".webp"),
                 f"{name} 为未支持的二进制文件，请单独保管。")
     if current and name in CORE:
-        s = data.decode()
+        s = normalized_markers(data.decode())
         require(TODO not in s and s.strip(), f"{name} 仍为空或未填写。")
         if name == CORE[0]:
             require(s.count(START) == s.count(END) == 1 and s.index(START) < s.index(END),
-                    "项目 AGENTS.md 缺少完整的 RMT-SYNC 规则。")
+                    "项目 AGENTS.md 缺少完整的 Research-sync 规则。")
         else:
             require(any(line.strip() and not line.lstrip().startswith(("#", "<!--"))
                         for line in s.splitlines()), f"{name} 仅含标题，请填写实际进度。")

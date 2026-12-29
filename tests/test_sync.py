@@ -10,9 +10,9 @@ from unittest import mock
 import importlib.util
 
 PROJECT = Path(__file__).resolve().parents[1]
-SCRIPT = PROJECT / "skills/rmt-sync/scripts/rmt_sync.py"
+SCRIPT = PROJECT / "skills/research-sync/scripts/research_sync.py"
 INSTALL = PROJECT / "scripts/install_codex.py"
-spec = importlib.util.spec_from_file_location("rmt_sync", SCRIPT)
+spec = importlib.util.spec_from_file_location("research_sync", SCRIPT)
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
@@ -101,7 +101,7 @@ class Case(unittest.TestCase):
         self.sync(self.a, "init")
         self.assertEqual(contents, (self.a / "AGENTS.md").read_text())
         self.assertTrue(contents.startswith("Original\n"))
-        self.assertEqual(contents.count("RMT-SYNC:BEGIN"), 1)
+        self.assertEqual(contents.count("RESEARCH-SYNC:BEGIN"), 1)
         self.assertIn("未填写", self.sync(self.a, "seal", fail=True))
         (self.a / "AGENTS.override.md").write_text("Other")
         self.sync(self.a, "init", fail=True)
@@ -243,21 +243,59 @@ class Case(unittest.TestCase):
                         with self.assertRaises(module.Stop):
                             module.privacy(args)
 
+    def test_old_project_keeps_its_snapshot(self):
+        self.seed()
+        rules = self.a / "AGENTS.md"
+        original = rules.read_text().replace("RESEARCH-SYNC:", "RMT-SYNC:").replace(
+            "$research-sync", "$rmt-sync")
+        rules.write_text(original)
+        self.sync(self.a, "seal")
+        before = (self.a / "RESEARCH_SOURCES.json").read_bytes()
+        self.sync(self.a, "init")
+        self.sync(self.a, "verify")
+        self.assertEqual(rules.read_text(), original)
+        self.assertEqual(before, (self.a / "RESEARCH_SOURCES.json").read_bytes())
+        notes = self.a / "RESEARCH_STATUS.md"
+        notes.write_text("<!-- RMT-SYNC:TODO -->\nDraft")
+        self.assertIn("未填写", self.sync(self.a, "seal", fail=True))
+
+    def test_legacy_install_upgrade(self):
+        base = self.root / "user"
+        old = base / "skills/rmt-sync"
+        (old / "scripts").mkdir(parents=True)
+        (old / "SKILL.md").write_text("---\nname: rmt-sync\n---\n")
+        (old / "scripts/rmt_sync.py").write_text("# previous")
+        (old / "custom.md").write_text("own notes")
+        args = (sys.executable, INSTALL, "--agents-home", base)
+        self.run_in(self.root, *args, "--check", fail=True)
+        self.assertTrue(old.is_dir())
+        self.run_in(self.root, *args)
+        self.run_in(self.root, *args, "--check")
+        target = base / "skills/research-sync"
+        self.assertFalse(old.exists())
+        self.assertIn("name: research-sync", (target / "SKILL.md").read_text())
+        self.assertIn("$research-sync", (target / "agents/openai.yaml").read_text())
+        self.assertTrue((target / "scripts/research_sync.py").is_file())
+        self.assertFalse((target / "scripts/rmt_sync.py").exists())
+        self.assertEqual((target / "custom.md").read_text(), "own notes")
+        backup = next((base / "research-sync-backups").glob("*/rmt-sync/scripts/rmt_sync.py"))
+        self.assertEqual(backup.read_text(), "# previous")
+
     def test_installer_repeated_install_and_backup(self):
         base = self.root / "home"
         args = (sys.executable, INSTALL, "--agents-home", base)
         self.run_in(self.root, *args)
         self.run_in(self.root, *args, "--check")
         self.run_in(self.root, *args)
-        self.assertFalse((base / "rmt-sync-backups").exists())
-        skill = base / "skills/rmt-sync"
+        self.assertFalse((base / "research-sync-backups").exists())
+        skill = base / "skills/research-sync"
         (skill / "custom.md").write_text("keep")
         (skill / "SKILL.md").write_text((skill / "SKILL.md").read_text() + "custom edit")
         self.run_in(self.root, *args, "--check", fail=True)
         self.run_in(self.root, *args)
         self.run_in(self.root, *args, "--check")
         self.assertEqual((skill / "custom.md").read_text(), "keep")
-        self.assertTrue(next((base / "rmt-sync-backups").glob("*/rmt-sync/SKILL.md"))
+        self.assertTrue(next((base / "research-sync-backups").glob("*/research-sync/SKILL.md"))
                         .read_text().endswith("custom edit"))
         (skill / "link").symlink_to(self.repo)
         self.run_in(self.root, *args, fail=True)

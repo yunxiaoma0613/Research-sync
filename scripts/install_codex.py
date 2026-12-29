@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install the bundled RMT-sync skill locally. No network or global rule changes."""
+"""Install the bundled Research-sync skill locally. No network or global rule changes."""
 from __future__ import annotations
 
 import argparse
@@ -10,11 +10,11 @@ import sys
 import tempfile
 
 FILES = ("SKILL.md", "agents/openai.yaml", "references/git.md",
-         "references/research.md", "scripts/rmt_sync.py")
-SOURCE = Path(__file__).resolve().parent.parent / "skills" / "rmt-sync"
+         "references/research.md", "scripts/research_sync.py")
+SOURCE = Path(__file__).resolve().parent.parent / "skills" / "research-sync"
 
 
-def check_tree(root):
+def check_tree(root, name="research-sync"):
     if root.is_symlink() or (root.exists() and not root.is_dir()):
         raise ValueError(f"请检查目录或符号链接 {root}")
     if not root.exists():
@@ -23,16 +23,21 @@ def check_tree(root):
         if item.is_symlink() or not (item.is_file() or item.is_dir()):
             raise ValueError(f"发现链接或特殊文件 {item}")
     doc = root / "SKILL.md"
-    if not doc.is_file() or "name: rmt-sync" not in doc.read_text(encoding="utf-8").splitlines()[:6]:
-        raise ValueError(f"目录不是可识别的 rmt-sync 安装 {root}")
+    if not doc.is_file() or f"name: {name}" not in doc.read_text(encoding="utf-8").splitlines()[:6]:
+        raise ValueError(f"目录不是可识别的 {name} 安装 {root}")
 
 
 def install(base, check=False):
-    target = base / "skills" / "rmt-sync"
+    target = base / "skills" / "research-sync"
+    legacy = target.with_name("rmt-sync")
     if base.is_symlink() or target.parent.is_symlink():
         raise ValueError("请使用实际安装路径，避免覆盖链接。")
     for path in (SOURCE, target):
         check_tree(path)
+    previous = target
+    if not target.exists() and (legacy.exists() or legacy.is_symlink()):
+        check_tree(legacy, "rmt-sync")
+        previous = legacy
     if not all((SOURCE / name).is_file() for name in FILES):
         raise ValueError("下载不完整，请使用整个 Research-sync 仓库。")
     same = all((target / name).is_file() and (target / name).read_bytes() ==
@@ -44,32 +49,36 @@ def install(base, check=False):
         raise ValueError(f"缺少技能或当前安装与下载版本不同 {target}")
     target.parent.mkdir(parents=True, exist_ok=True)
     backup = None
-    with tempfile.TemporaryDirectory(prefix=".rmt-install-", dir=base) as work:
-        fresh = Path(work) / "rmt-sync"
-        if target.exists():
-            shutil.copytree(target, fresh)
+    with tempfile.TemporaryDirectory(prefix=".research-sync-install-", dir=base) as work:
+        fresh = Path(work) / "research-sync"
+        if previous.exists():
+            shutil.copytree(previous, fresh)
+            if previous == legacy:
+                old_script = fresh / "scripts/rmt_sync.py"
+                if old_script.is_file():
+                    old_script.unlink()  # Only the staged copy. The original is backed up below.
         for name in FILES:
             dest = fresh / name
             dest.parent.mkdir(parents=True, exist_ok=True)
             if dest.is_dir():
                 raise ValueError(f"现有子目录与文件重名 {name}")
             shutil.copy2(SOURCE / name, dest)
-        if target.exists():
-            backups = base / "rmt-sync-backups"
+        if previous.exists():
+            backups = base / "research-sync-backups"
             if backups.is_symlink():
                 raise ValueError("备份目录不应为链接。")
             backups.mkdir(exist_ok=True)
-            backup = Path(tempfile.mkdtemp(prefix="previous-", dir=backups)) / "rmt-sync"
-            os.rename(target, backup)
+            backup = Path(tempfile.mkdtemp(prefix="previous-", dir=backups)) / previous.name
+            os.rename(previous, backup)
         try:
             os.rename(fresh, target)
         except BaseException:
             if backup and not target.exists():
-                os.rename(backup, target)
+                os.rename(backup, previous)
             raise
     if backup:
         print(f"旧版本备份 {backup}")
-    print(f"已安装 {target}。在新对话中使用 $rmt-sync。")
+    print(f"已安装 {target}。在新对话中使用 $research-sync。")
 
 
 def main():
