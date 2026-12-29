@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.venv/
+.DS_Store
+.env
+.env.*
+*.pem
+*.key
+RESEARCH_CONTEXT.md
+RESEARCH_STATUS.md
+RESEARCH_SOURCES.json
